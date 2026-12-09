@@ -4,6 +4,42 @@ import * as admin from "firebase-admin";
 admin.initializeApp();
 
 /**
+ * Mirror the public leaderboard fields of a user profile.
+ *
+ * The `/users/{userId}` documents are strictly owner-only (see
+ * firestore.rules), so the leaderboard cannot read them. This trigger keeps
+ * `/publicProfiles/{userId}` ({displayName, points, updatedAt}) in sync on
+ * signup, profile edits and points awards. Clients have no write access to
+ * the projection; it is maintained server-side only.
+ */
+export const syncPublicProfile = functions.firestore
+  .document("users/{userId}")
+  .onWrite(async (change, context) => {
+    const db = admin.firestore();
+    const ref = db.collection("publicProfiles").doc(context.params.userId);
+
+    if (!change.after.exists) {
+      await ref.delete();
+      return;
+    }
+
+    const data = change.after.data() ?? {};
+    let displayName = "Anonymous";
+    if (typeof data.fullName === "string" && data.fullName.length > 0) {
+      displayName = data.fullName;
+    }
+    const points = typeof data.points === "number" ? data.points : 0;
+    await ref.set(
+      {
+        displayName: displayName,
+        points: points,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      },
+      {merge: true}
+    );
+  });
+
+/**
  * Complete a module and award points (server-side validation)
  * This prevents client-side manipulation of points
  */
@@ -113,7 +149,9 @@ export const completeActivity = functions.https.onCall(async (data, context) => 
   }
 
   const userId = context.auth.uid;
-  const {courseId, moduleId, activityId, answer} = data;
+  // NOTE: `answer` is intentionally not read yet — answer validation lands
+  // with B3. The client does not send answers either (see completeActivity).
+  const {courseId, moduleId, activityId} = data;
 
   // Validate required parameters
   if (!courseId || !moduleId || !activityId) {
