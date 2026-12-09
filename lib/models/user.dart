@@ -62,6 +62,23 @@ class User extends Equatable {
     );
   }
 
+  /// Builds a [User] from a `publicProfiles` projection document, which only
+  /// carries `{displayName, points}`. Private fields are blanked on purpose:
+  /// the leaderboard must never receive emails or dates of birth (B1).
+  factory User.fromPublicProfile(Map<String, dynamic> map, String id) {
+    final displayName = map['displayName'];
+    return User(
+      id: id,
+      email: '',
+      fullName: displayName is String && displayName.isNotEmpty
+          ? displayName
+          : 'Anonymous',
+      dateOfBirth: DateTime.fromMillisecondsSinceEpoch(0),
+      points: map['points'] is num ? (map['points'] as num).toInt() : 0,
+      createdAt: DateTime.fromMillisecondsSinceEpoch(0),
+    );
+  }
+
   @override
   List<Object> get props => [id, email, fullName, dateOfBirth, points, createdAt];
 }
